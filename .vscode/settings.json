@@ -1,0 +1,10 @@
+{
+    "files.associations": {
+        "user.h": "c",
+        "types.h": "c",
+        "*.inc": "c",
+        "complex4.C": "cpp",
+        "proc.h": "c",
+        "defs.h": "c"
+    }
+}
