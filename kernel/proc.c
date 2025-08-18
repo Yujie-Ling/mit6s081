@@ -295,7 +295,11 @@ fork(void)
 
   np->state = RUNNABLE;
 
+  // 把要追踪的系统调用号掩码传递给子进程
+  np->mask = p->mask;
+
   release(&np->lock);
+
 
   return pid;
 }

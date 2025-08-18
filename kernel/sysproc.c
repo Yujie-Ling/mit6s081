@@ -95,3 +95,13 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint
+sys_trace(void)
+{
+  int mask; // 用来存储参数，参数从寄存器a0传来
+  if(argint(0, &mask)<0)
+    return -1; // 如果argint成功把a0中的参数传给mask，那么返回0，返回小于0，说明保存参数失败
+  myproc()->mask = mask;
+  return 0;
+}
