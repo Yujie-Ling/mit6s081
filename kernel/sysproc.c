@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -96,12 +97,28 @@ sys_uptime(void)
   return xticks;
 }
 
-uint
+uint64
 sys_trace(void)
 {
   int mask; // 用来存储参数，参数从寄存器a0传来
   if(argint(0, &mask)<0)
     return -1; // 如果argint成功把a0中的参数传给mask，那么返回0，返回小于0，说明保存参数失败
   myproc()->mask = mask;
+  return 0;
+}
+
+uint64
+sys_sysinfo(void)
+{
+  struct sysinfo info;
+  uint64 Psysinfo;
+  if(argaddr(0, &Psysinfo)<0) // 把用户程序传到寄存器a0中的地址赋给Psysinfo,地址也就是指针类型为uint64;
+    return -1;                // Psysinfo的值就是寄存器a0里面的值
+  info.freemem = kfree_bytes(); // 往info里面填充值
+  info.nproc = countUnusedproc();
+
+  // 利用copyout把info的值传递到用户空间中
+  if(copyout(myproc()->pagetable, Psysinfo, (char*) &info, sizeof(info))<0)
+    return -1;
   return 0;
 }
