@@ -27,7 +27,11 @@ void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
-  freerange(end, (void*)PHYSTOP);
+  /*
+  调用 freerange() 把 内核结束位置 end 
+  之后到 PHYSTOP（物理内存上限）之间的所有物理页加入空闲链表。
+  */
+  freerange(end, (void*)PHYSTOP); 
 }
 
 void

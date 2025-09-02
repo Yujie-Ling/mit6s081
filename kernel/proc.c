@@ -22,6 +22,7 @@ static void freeproc(struct proc *p);
 extern char trampoline[]; // trampoline.S
 
 // initialize the proc table at boot time.
+// 最大进程数为64，这个函数直接为64个进程分配一页物理空间作为内核栈，并建立映射关系
 void
 procinit(void)
 {
@@ -121,6 +122,21 @@ found:
     return 0;
   }
 
+  // 为进程分配一个内核页表
+  p->k_pagetable = ukvminit();
+  if(p->k_pagetable==0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+
+  // 为每个进程的内核页表分配内核堆栈，每个进程的内核堆栈是不一样的
+  uint64 va =KSTACK((int) (p - proc)); // p-proc找到这个进程是第几个进程
+  pte_t pa = kvmpa(va);
+  memset((void*)pa, 0, PGSIZE);
+  ukvmmap(p->k_pagetable, va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
+  p->kstack = va;
+
   // Set up new context to start executing at forkret,
   // which returns to user space.
   memset(&p->context, 0, sizeof(p->context));
@@ -150,6 +166,10 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  // 释放进程的内核页表
+  if(p->k_pagetable){
+    freeprockvm(p);
+  }
 }
 
 // Create a user page table for a given process,
@@ -195,6 +215,7 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
   uvmfree(pagetable, sz);
 }
 
+
 // a user program that calls exec("/init")
 // od -t xC initcode
 uchar initcode[] = {
@@ -231,6 +252,9 @@ userinit(void)
   p->state = RUNNABLE;
 
   release(&p->lock);
+  // printf("[userinit] created process %d (%s), sz=%p\n",
+  //        p->pid, p->name, p->sz);
+
 }
 
 // Grow or shrink user memory by n bytes.
@@ -243,13 +267,26 @@ growproc(int n)
 
   sz = p->sz;
   if(n > 0){
+    if(PGROUNDUP(sz+n)>=PLIC) // 用户空间不能越界
+      return -1;
     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
+    // 当用户内存增长时，有新的用户空间映射出现，需要同步到进程内核页表中
+    u2ukvmcopy(p->pagetable, p->k_pagetable, sz-n, sz);
   } else if(n < 0){
+    
     sz = uvmdealloc(p->pagetable, sz, sz + n);
+    // 当用户空间内存减少时，也要同步进程内核页表
+    if(PGROUNDUP(sz)!=PGROUNDUP(sz+n)){
+      //说明至少减少了一页空间
+      int npages = (PGROUNDUP(sz-n)-PGROUNDUP(sz))/PGSIZE;
+      uvmunmap(p->k_pagetable, PGROUNDUP(sz-n), npages, 0);
+    }
+    
   }
   p->sz = sz;
+
   return 0;
 }
 
@@ -260,7 +297,7 @@ fork(void)
 {
   int i, pid;
   struct proc *np;
-  struct proc *p = myproc();
+  struct proc *p = myproc(); // 获取当前进程的进程控制块
 
   // Allocate process.
   if((np = allocproc()) == 0){
@@ -277,6 +314,10 @@ fork(void)
 
   np->parent = p;
 
+  // 由于父进程的内核页表和子进程的内核页表不能复制
+  // 所以这里往子进程的内核页表添加子进程的用户空间的映射
+  u2ukvmcopy(np->pagetable, np->k_pagetable, 0, np->sz);
+  
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -459,7 +500,7 @@ scheduler(void)
   struct proc *p;
   struct cpu *c = mycpu();
   
-  c->proc = 0;
+  c->proc = 0; // 初始化当前在cpu运行的进程为空
   for(;;){
     // Avoid deadlock by ensuring that devices can interrupt.
     intr_on();
@@ -468,12 +509,22 @@ scheduler(void)
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
+        // printf("[sched] cpu running pid=%d (%s)\n",
+        //        p->pid, p->name);
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
         // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
+        p->state = RUNNING; // 改变可运行进程的状态为运行中
+        c->proc = p;        // 设置当前cpu运行进程的进程控制块
+        // 把进程的内核页表加载到cpu的satp寄存器中
+        w_satp(MAKE_SATP(p->k_pagetable));
+        // 刷新TLB表
+        sfence_vma();
+        swtch(&c->context, &p->context);  // 保存上一个进程的上下文，cpu恢复当前进程的上下文
+        
+
+        // 进程返还cpu，这个时候没有进程在 cpu上运行，需要把全局内核页表加载到satp寄存器中
+        kvminithart();
 
         // Process is done running for now.
         // It should have changed its p->state before coming back.
