@@ -77,8 +77,22 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2){
+    if(p->alarm_interval!=0){
+      if(p->alarm_ticks<=0){
+        --p->alarm_ticks;
+        if(p->alarm_goingoff==0){
+          p->alarm_ticks = p->alarm_interval;
+          // 跳转到alarm_handler中
+          *p->alarm_trapframe = *p->trapframe; //把用户函数的现场保存起来
+          p->trapframe->epc = (uint64)p->alarm_handler; // 把PC寄存器设置为alarm_handler的地址，让其跳转执行。
+          p->alarm_goingoff = 1;
+        }
+      }
+    }
+  
     yield();
+  }
 
   usertrapret();
 }
@@ -216,5 +230,21 @@ devintr()
   } else {
     return 0;
   }
+}
+
+
+int sigalarm(int n, void(*fn)()){
+  struct proc *p = myproc();
+  p->alarm_interval = n;
+  p->alarm_handler = fn;
+  p->alarm_ticks = n;
+  return 0;
+}
+
+int sigreturn(){
+  struct proc *p = myproc();
+  *p->trapframe = *p->alarm_trapframe;
+  p->alarm_goingoff = 0;
+  return 0;
 }
 

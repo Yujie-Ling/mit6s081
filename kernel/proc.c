@@ -113,6 +113,16 @@ found:
     return 0;
   }
 
+  // 分配一页作为alarm_trapframe
+  if((p->alarm_trapframe=(struct trapframe*)kalloc())==0){
+    release(&p->lock);
+    return 0;
+  }
+  p->alarm_interval = 0;
+  p->alarm_handler = 0;
+  p->alarm_ticks = 0;
+  p->alarm_goingoff = 0;
+
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
   if(p->pagetable == 0){
@@ -149,6 +159,12 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+
+  p->alarm_interval = 0;
+  p->alarm_handler = 0;
+  p->alarm_ticks = 0;
+  p->alarm_goingoff = 0;
+  p->state = UNUSED;
   p->state = UNUSED;
 }
 
@@ -209,7 +225,7 @@ uchar initcode[] = {
 
 // Set up first user process.
 void
-userinit(void)
+userinit(void) // 初始化了第一个用户进程
 {
   struct proc *p;
 

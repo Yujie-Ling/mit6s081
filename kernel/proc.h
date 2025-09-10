@@ -103,4 +103,9 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  int alarm_interval;          // 中断间隔，0代表禁用
+  void(*alarm_handler)();      // alarm发生时调用的函数
+  int alarm_ticks;             // 下一次alarm发生时，还剩多少ticks
+  struct trapframe *alarm_trapframe; // 保存进程的trapframe，因为闹钟一响，会调用fn，此时进程的trapframe由于时钟中断去执行fn，会更新trapframe,为了不丢失原来用户函数的中断现场，所以需要把该现场保存到alarm_trapframe中。
+  int alarm_goingoff;          // 是否已经有一个时钟handler函数在执行还未返回（用于防止执行alarm_handler的时候，闹钟又响了，导致alarm_trapframe被覆盖）
 };

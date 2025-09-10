@@ -117,6 +117,7 @@ printf(char *fmt, ...)
 void
 panic(char *s)
 {
+  backtrace();
   pr.locking = 0;
   printf("panic: ");
   printf(s);
@@ -131,4 +132,36 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
   pr.locking = 1;
+}
+
+/*
+  根据帧指针来打印函数返回地址
+*/
+// void 
+// backtrace()
+// {
+//   /*
+//     获取当前的fp指针，然后由于保存的上一个调用函数的帧指针固定在帧指针偏移量-16处
+//     所以可以根据这个来循环获取每一个函数的帧指针，还需要确定栈的上下界，来退出循环
+//     本函数返回地址位于fp指针的-8偏移量处；
+//   */
+//  // 确定该进程用户栈的地址范围；
+//   uint64 fp = r_fp();
+//   uint64 stack_maxadres = PGROUNDUP(fp);
+//   uint64 stack_minadress = PGROUNDDOWN(fp);
+//   printf("backtrace:\n");
+//   while(fp<stack_maxadres&&fp>=stack_minadress){
+//     // 打印函数返回地址
+//     uint64 adress = *((uint64*)(fp-8));
+//     printf("%p\n", adress);
+//     fp = *((uint64*)(fp-16));
+//   }
+// }
+
+void backtrace(void) {
+  uint64 fp = r_fp(), top = PGROUNDUP(fp);
+  printf("backtrace:\n");
+  for(; fp < top; fp = *((uint64*)(fp-16))) {
+    printf("%p\n", *((uint64*)(fp-8)));
+  }
 }
