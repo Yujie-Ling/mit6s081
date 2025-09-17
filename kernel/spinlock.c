@@ -68,7 +68,7 @@ release(struct spinlock *lk)
   //   amoswap.w zero, zero, (s1)
   __sync_lock_release(&lk->locked);
 
-  pop_off();
+  pop_off();  // 开中断
 }
 
 // Check whether this cpu is holding the lock.

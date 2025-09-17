@@ -67,7 +67,27 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else {
+  } else if(r_scause()==13 || r_scause()==15){
+    // 获取报错的虚拟地址
+    uint64 va = PGROUNDDOWN(r_stval());// 获取该虚拟地址所在页面的起始地址
+    // 判断虚拟地址是否合理
+    if(va+PGSIZE-1<=p->sz && va>PGROUNDDOWN(p->trapframe->sp)){
+      uint64 pa = (uint64)kalloc(); // 分配物理地址；
+      if(pa==0) p->killed=1; // 如果物理地址分配失败，则杀死进程
+      if(p->killed==0){
+        // 物理地址分配成功
+        memset((void*)pa, 0, PGSIZE); //初始化物理地址
+        if(mappages(p->pagetable, va, PGSIZE, pa, PTE_U|PTE_W|PTE_R)!=0){
+          // 如果映射建立失败，释放物理地址，并杀死进程
+          kfree((void*)pa);
+          p->killed = 1;
+        }
+      }
+    }else{
+      p->killed = 1;
+    }
+    
+  }else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
     p->killed = 1;
