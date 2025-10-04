@@ -10,11 +10,29 @@
 #define STACK_SIZE  8192
 #define MAX_THREAD  4
 
+struct tcontext{
+  uint64 ra; // 返回地址寄存器
+  uint64 sp; // 栈寄存器
+  
+  // callee-saved 寄存器
+  uint64 s0;
+  uint64 s1;
+  uint64 s2;
+  uint64 s3;
+  uint64 s4;
+  uint64 s5;
+  uint64 s6;
+  uint64 s7;
+  uint64 s8;
+  uint64 s9;
+  uint64 s10;
+  uint64 s11;
+}; 
 
 struct thread {
+  struct tcontext context; // 
   char       stack[STACK_SIZE]; /* the thread's stack */
   int        state;             /* FREE, RUNNING, RUNNABLE */
-
 };
 struct thread all_thread[MAX_THREAD];
 struct thread *current_thread;
@@ -63,6 +81,7 @@ thread_schedule(void)
      * Invoke thread_switch to switch from t to next_thread:
      * thread_switch(??, ??);
      */
+    thread_switch((uint64)&t->context, (uint64)&current_thread->context);
   } else
     next_thread = 0;
 }
@@ -77,6 +96,10 @@ thread_create(void (*func)())
   }
   t->state = RUNNABLE;
   // YOUR CODE HERE
+  t->context.ra = (uint64)func;
+  // 初始化的时候，栈顶指针应该和栈底地址是一样的，栈往低地址增长，而数组又是低地址往高地址存放的
+  // 所以t->stack数组的地址在低处，所以初始栈顶指针sp，应该在t->stack+STACK_SIZE处
+  t->context.sp = (uint64)t->stack+STACK_SIZE; 
 }
 
 void 

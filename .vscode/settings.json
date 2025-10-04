@@ -1,0 +1,8 @@
+{
+    "files.associations": {
+        "*.def": "c",
+        "flat_map": "c",
+        "ranges": "c",
+        "*.s": "c"
+    }
+}
