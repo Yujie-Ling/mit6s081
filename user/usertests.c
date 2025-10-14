@@ -235,7 +235,7 @@ copyinstr3(char *s)
 // See if the kernel refuses to read/write user memory that the
 // application doesn't have anymore, because it returned it.
 void
-rwsbrk()
+rwsbrk(char* c)
 {
   int fd, n;
   
@@ -285,7 +285,7 @@ truncate1(char *s)
 {
   char buf[32];
   
-  unlink("truncfile");
+  unlink("truncfile" );
   int fd1 = open("truncfile", O_CREATE|O_WRONLY|O_TRUNC);
   write(fd1, "abcd", 4);
   close(fd1);
