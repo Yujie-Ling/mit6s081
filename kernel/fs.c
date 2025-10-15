@@ -377,9 +377,11 @@ iunlockput(struct inode *ip)
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *a;
+  uint addr, *a, *a1;
   struct buf *bp;
-
+  struct buf *bp1;
+  struct buf *bp2;
+  uint *a2;
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0)
       ip->addrs[bn] = addr = balloc(ip->dev);
@@ -389,15 +391,35 @@ bmap(struct inode *ip, uint bn)
 
   if(bn < NINDIRECT){
     // Load indirect block, allocating if necessary.
-    if((addr = ip->addrs[NDIRECT]) == 0)
-      ip->addrs[NDIRECT] = addr = balloc(ip->dev);
-    bp = bread(ip->dev, addr);
-    a = (uint*)bp->data;
-    if((addr = a[bn]) == 0){
+    if((addr = ip->addrs[NDIRECT]) == 0) // ==0代表没有间接块，需要分配
+      ip->addrs[NDIRECT] = addr = balloc(ip->dev); //先右后左
+    bp = bread(ip->dev, addr); //读取间接块
+    a = (uint*)bp->data; // 把bp里面的内容转换为uint*,然后可以用数组形式访问
+    if((addr = a[bn]) == 0){ // ==0代表没有数据块，需要分配
       a[bn] = addr = balloc(ip->dev);
-      log_write(bp);
+      log_write(bp); // 只是把bp写到log中，并没有写到磁盘
     }
     brelse(bp);
+    return addr;
+  }
+  bn -= NINDIRECT;
+  if(bn < N2INDIRECT){
+    if((addr = ip->addrs[NDIRECT+NINDIRECT]) == 0)
+      ip->addrs[NDIRECT+NINDIRECT] = addr = balloc(ip->dev);
+    bp1 = bread(ip->dev, addr); //读取间接块
+    a1 = (uint*)bp1->data; // 把bp1里面的内容转换为uint*,然后可以用数组形式访问
+    if((addr = a1[bn/NINDIRECT]) == 0){
+      a1[bn/NINDIRECT] = addr = balloc(ip->dev);
+      log_write(bp1);
+    }
+    brelse(bp1);
+    bp2 = bread(ip->dev, addr);
+    a2 = (uint*)bp2->data;
+    if((addr = a2[bn%NINDIRECT]) == 0){
+      a2[bn%NINDIRECT] = addr = balloc(ip->dev);
+      log_write(bp2);
+    }
+    brelse(bp2);
     return addr;
   }
 
@@ -411,6 +433,10 @@ itrunc(struct inode *ip)
 {
   int i, j;
   struct buf *bp;
+  struct buf *bp1;
+  struct buf *bp2;
+  uint *a1;
+  uint *a2;
   uint *a;
 
   for(i = 0; i < NDIRECT; i++){
@@ -431,7 +457,26 @@ itrunc(struct inode *ip)
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
   }
-
+  if(ip->addrs[NDIRECT+1]){
+    bp1 = bread(ip->dev, ip->addrs[NDIRECT+1]);
+    a1 = (uint*)bp1->data;
+    for(j = 0; j < NINDIRECT; j++){
+      bp2 = bread(ip->dev, a1[j]);
+      a2 = (uint*)bp2->data;
+      for(int k = 0; k < NINDIRECT; k++){
+        if(a2[k]){
+          bfree(ip->dev, a2[k]);
+          a2[k] = 0;
+        }
+      }
+      bfree(ip->dev, a1[j]);
+      a1[j] = 0;
+      brelse(bp2);
+    }
+    brelse(bp1);
+    bfree(ip->dev, ip->addrs[NDIRECT+1]);
+    ip->addrs[NDIRECT+1] = 0;
+  }
   ip->size = 0;
   iupdate(ip);
 }

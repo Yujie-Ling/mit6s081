@@ -297,32 +297,72 @@ sys_open(void)
 
   begin_op();
 
-  if(omode & O_CREATE){
+  if(omode & O_CREATE){ // 创建文件
     ip = create(path, T_FILE, 0, 0);
     if(ip == 0){
       end_op();
       return -1;
     }
-  } else {
+  } else { // 打开文件
     if((ip = namei(path)) == 0){
       end_op();
       return -1;
     }
     ilock(ip);
+    if(ip->type == T_DIR && omode != O_RDONLY){ // 打开目录，但是不是只读模式，返回错误
+      iunlockput(ip);
+      end_op();
+      return -1;
+    }
+  }
+  // 符号链接处理：根据 O_NOFOLLOW 决定是否解析，解析时正确加锁/解锁并限制深度
+  if(ip->type == T_SYMLINK && !(omode & O_NOFOLLOW)){
+    int max_depth = 10;
+    while(ip->type == T_SYMLINK){
+      char linkpath[MAXPATH];
+      int len = ip->size;
+      if(len >= MAXPATH) len = MAXPATH - 1;
+      if(len < 0){
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
+      if(len > 0){
+        if(readi(ip, 0, (uint64)linkpath, 0, len) != len){
+          iunlockput(ip);
+          end_op();
+          return -1;
+        }
+      }
+      linkpath[len] = '\0';
+
+      iunlockput(ip);
+      ip = namei(linkpath);
+      if(ip == 0){
+        end_op();
+        return -1; // 目标不存在
+      }
+      ilock(ip);
+      if(--max_depth <= 0){
+        iunlockput(ip);
+        end_op();
+        return -1; // 循环或过深
+      }
+    }
+    // 解析完后若是目录且非只读，禁止
     if(ip->type == T_DIR && omode != O_RDONLY){
       iunlockput(ip);
       end_op();
       return -1;
     }
   }
-
-  if(ip->type == T_DEVICE && (ip->major < 0 || ip->major >= NDEV)){
+  if(ip->type == T_DEVICE && (ip->major < 0 || ip->major >= NDEV)){ // 设备号非法
     iunlockput(ip);
     end_op();
     return -1;
   }
 
-  if((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0){
+  if((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0){ // 分配文件描述符
     if(f)
       fileclose(f);
     iunlockput(ip);
@@ -330,7 +370,7 @@ sys_open(void)
     return -1;
   }
 
-  if(ip->type == T_DEVICE){
+  if(ip->type == T_DEVICE){ // 设备文件
     f->type = FD_DEVICE;
     f->major = ip->major;
   } else {
@@ -341,7 +381,7 @@ sys_open(void)
   f->readable = !(omode & O_WRONLY);
   f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
 
-  if((omode & O_TRUNC) && ip->type == T_FILE){
+  if((omode & O_TRUNC) && ip->type == T_FILE){ // 如果打开文件并指定O_TRUNC，则清空文件内容
     itrunc(ip);
   }
 
@@ -483,4 +523,33 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+uint64
+sys_symlink(void)
+{
+  char path[MAXPATH];
+  char target[MAXPATH];
+  struct inode *ip;
+
+  // 用户接口：symlink(target, path)
+  if(argstr(0, target, MAXPATH) < 0 || argstr(1, path, MAXPATH) < 0)
+    return -1;
+
+  begin_op();
+  if((ip = create(path, T_SYMLINK, 0, 0)) == 0){ // 分配一个符号链接类型的inode
+    end_op();
+    return -1;
+  }
+
+  // 向符号链接的inode中写入目标路径（按实际长度）
+  if(writei(ip, 0, (uint64)target, 0, strlen(target)) != strlen(target)){
+    iunlockput(ip); // 写入不成功则释放inode
+    end_op();
+    return -1;
+  }
+
+  iunlockput(ip);
+  end_op();
+  return 0; 
 }
